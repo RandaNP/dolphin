@@ -1,0 +1,117 @@
+name: build-core
+
+# Builds the libretro Dolphin core (dolphin_libretro.so) for aarch64 with the
+# #523 GPU-loop-race fix and publishes it as a GitHub Release asset.
+#
+# Flags mirror Lakka's package.mk (ENABLE_X11=OFF) so the resulting core has no
+# X11 linkage and is usable on LibreELEC. The shader stack (SPIRV-Tools,
+# glslang, fmt, enet, pugixml, ...) is linked statically from Externals, so the
+# only runtime deps are the standard system libs already present on the target.
+#
+# Triggers:
+#   - push of a tag matching 'core-v*'  -> publishes a Release
+#   - workflow_dispatch                 -> manual build (artifact only)
+
+on:
+  push:
+    tags:
+      - 'core-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            cmake ninja-build build-essential pkg-config ccache \
+            libudev-dev libbluetooth-dev libcurl4-openssl-dev \
+            libegl-dev libgles-dev libgl-dev libusb-1.0-0-dev \
+            zlib1g-dev libbz2-dev
+
+      - name: Record source revision
+        id: rev
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Building dolphin at $(git rev-parse HEAD)"
+
+      - name: Configure
+        run: |
+          cmake -B build -G Ninja \
+            -DENABLE_X11=OFF \
+            -DLIBRETRO=ON \
+            -DENABLE_NOGUI=OFF \
+            -DENABLE_QT=OFF \
+            -DENABLE_TESTS=OFF \
+            -DUSE_DISCORD_PRESENCE=OFF \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_VULKAN=OFF \
+            -DENABLE_CUBEB=OFF \
+            -DENABLE_LLVM=OFF \
+            -DUSE_UPNP=OFF \
+            -DUSE_MGBA=OFF
+
+      - name: Build
+        run: cmake --build build --target dolphin_libretro
+
+      - name: Verify no X11 linkage
+        run: |
+          if readelf -d build/dolphin_libretro.so | grep -qiE 'libX11|libXi'; then
+            echo "ERROR: core has X11 linkage" >&2
+            exit 1
+          fi
+          echo "OK: no X11 linkage"
+          readelf -d build/dolphin_libretro.so | grep NEEDED
+
+      - name: Package release asset
+        run: |
+          mkdir -p dist
+          cp build/dolphin_libretro.so "dist/dolphin_libretro-${{ steps.rev.outputs.short }}-aarch64.so"
+          # GPL source-availability: ship the license texts + build flags manifest.
+          cp COPYING "dist/COPYING-${{ steps.rev.outputs.short }}" || true
+          cp -r LICENSES "dist/LICENSES-${{ steps.rev.outputs.short }}" || true
+          {
+            echo "dolphin_libretro.so build manifest"
+            echo "source:    https://github.com/libretro/dolphin @ ${{ steps.rev.outputs.sha }}"
+            echo "built-by:  ${{ github.repository }} @ ${{ github.sha }}"
+            echo "built-on:  $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "license:   GPL-2.0-or-later (aggregate compatible with GPLv3)"
+            echo "configure flags:"
+            echo "  -DENABLE_X11=OFF -DLIBRETRO=ON -DENABLE_NOGUI=OFF -DENABLE_QT=OFF"
+            echo "  -DENABLE_TESTS=OFF -DUSE_DISCORD_PRESENCE=OFF -DBUILD_SHARED_LIBS=OFF"
+            echo "  -DCMAKE_BUILD_TYPE=Release -DENABLE_VULKAN=OFF -DENABLE_CUBEB=OFF"
+            echo "  -DENABLE_LLVM=OFF -DUSE_UPNP=OFF -DUSE_MGBA=OFF"
+          } > "dist/BUILD-MANIFEST-${{ steps.rev.outputs.short }}.txt"
+          cd dist
+          sha256sum * > "SHA256SUMS-${{ steps.rev.outputs.short }}"
+          ls -la
+
+      - name: Upload artifact (manual dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dolphin-libretro-${{ steps.rev.outputs.short }}-aarch64
+          path: dist/*
+
+      - name: Create GitHub Release (tag push)
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/dolphin_libretro-*.so
+            dist/COPYING-*
+            dist/BUILD-MANIFEST-*.txt
+            dist/SHA256SUMS-*
+          generate_release_notes: true
+          fail_on_unmatched_files: true
