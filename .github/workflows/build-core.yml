@@ -56,6 +56,7 @@ jobs:
       - name: Configure
         run: |
           cmake -B build -G Ninja \
+            -DUSE_SYSTEM_LIBS=OFF \
             -DENABLE_X11=OFF \
             -DLIBRETRO=ON \
             -DENABLE_NOGUI=OFF \
@@ -97,8 +98,9 @@ jobs:
             echo "built-on:  $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "license:   GPL-2.0-or-later (aggregate compatible with GPLv3)"
             echo "configure flags:"
-            echo "  -DENABLE_X11=OFF -DLIBRETRO=ON -DENABLE_NOGUI=OFF -DENABLE_QT=OFF"
-            echo "  -DENABLE_TESTS=OFF -DUSE_DISCORD_PRESENCE=OFF -DBUILD_SHARED_LIBS=OFF"
+            echo "  -DUSE_SYSTEM_LIBS=OFF -DENABLE_X11=OFF -DLIBRETRO=ON"
+            echo "  -DENABLE_NOGUI=OFF -DENABLE_QT=OFF -DENABLE_TESTS=OFF"
+            echo "  -DUSE_DISCORD_PRESENCE=OFF -DBUILD_SHARED_LIBS=OFF"
             echo "  -DCMAKE_BUILD_TYPE=Release -DENABLE_VULKAN=OFF -DENABLE_CUBEB=OFF"
             echo "  -DENABLE_LLVM=OFF -DUSE_UPNP=OFF -DUSE_MGBA=OFF"
           } > "dist/BUILD-MANIFEST-${{ steps.rev.outputs.short }}.txt"
