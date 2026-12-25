@@ -80,7 +80,8 @@ jobs:
           cp build/dolphin_libretro.so "dist/dolphin_libretro-${{ steps.rev.outputs.short }}-aarch64.so"
           # GPL source-availability: ship the license texts + build flags manifest.
           cp COPYING "dist/COPYING-${{ steps.rev.outputs.short }}" || true
-          cp -r LICENSES "dist/LICENSES-${{ steps.rev.outputs.short }}" || true
+          # Tar the LICENSES dir into one file so sha256sum/glob stay flat.
+          tar -czf "dist/LICENSES-${{ steps.rev.outputs.short }}.tar.gz" LICENSES || true
           {
             echo "dolphin_libretro.so build manifest"
             echo "source:    https://github.com/libretro/dolphin @ ${{ steps.rev.outputs.sha }}"
@@ -94,7 +95,9 @@ jobs:
             echo "  -DENABLE_LLVM=OFF -DUSE_UPNP=OFF -DUSE_MGBA=OFF"
           } > "dist/BUILD-MANIFEST-${{ steps.rev.outputs.short }}.txt"
           cd dist
-          sha256sum * > "SHA256SUMS-${{ steps.rev.outputs.short }}"
+          # Checksum only regular files (skip any directories).
+          find . -maxdepth 1 -type f ! -name "SHA256SUMS-*" -printf '%P\n' \
+            | sort | xargs sha256sum > "SHA256SUMS-${{ steps.rev.outputs.short }}"
           ls -la
 
       - name: Upload artifact (manual dispatch)
@@ -111,6 +114,7 @@ jobs:
           files: |
             dist/dolphin_libretro-*.so
             dist/COPYING-*
+            dist/LICENSES-*.tar.gz
             dist/BUILD-MANIFEST-*.txt
             dist/SHA256SUMS-*
           generate_release_notes: true
