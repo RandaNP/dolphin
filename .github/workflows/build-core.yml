@@ -21,6 +21,12 @@ on:
 permissions:
   contents: write
 
+env:
+  # The libretro/dolphin source revision this core is built from. Pinned so the
+  # release asset name is stable and tied to the actual Dolphin source (which
+  # includes the #523 GPU-loop-race fix), independent of workflow-file commits.
+  DOLPHIN_SOURCE_REF: 28d9a231d98ebafd5f75bb5c5842bc2ac1796f55
+
 jobs:
   build:
     runs-on: ubuntu-24.04-arm
@@ -28,6 +34,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+          ref: ${{ env.DOLPHIN_SOURCE_REF }}
 
       - name: Install build deps
         run: |
@@ -41,9 +48,10 @@ jobs:
       - name: Record source revision
         id: rev
         run: |
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          SHA=$(git rev-parse HEAD)
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
-          echo "Building dolphin at $(git rev-parse HEAD)"
+          echo "Building dolphin at $SHA"
 
       - name: Configure
         run: |
